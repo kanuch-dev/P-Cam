@@ -1,0 +1,56 @@
+name: Build IPA
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild build \
+            -project P-Cam.xcodeproj \
+            -target P-Cam \
+            -configuration Release \
+            -sdk iphoneos \
+            SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            2>&1 | tee build.log
+
+      - name: Show errors
+        if: failure()
+        run: |
+          {
+            echo '## Build errors'
+            echo '```'
+            grep -E "error:" build.log | sort -u | head -50 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Package IPA
+        run: |
+          mkdir Payload
+          cp -R build/Release-iphoneos/P-Cam.app Payload/
+          zip -qry P-Cam.ipa Payload
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: P-Cam-ipa
+          path: P-Cam.ipa
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: build-log
+          path: build.log
