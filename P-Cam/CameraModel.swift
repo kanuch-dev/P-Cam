@@ -60,6 +60,9 @@ final class CameraModel: NSObject, ObservableObject, @unchecked Sendable {
     private var meterTimer: Timer?
     private var isConfigured = false
     private var frameCount = 0
+    /// มุมที่ทำให้ภาพตั้งตรงเมื่อถือแนวตั้ง แต่ละกล้องไม่เท่ากัน (แตะเฉพาะบน `queue`)
+    private var portraitAngle: CGFloat = 90
+    private var didCorrectAngle = false
 
     // MARK: เปิด / ปิดกล้อง
 
@@ -163,9 +166,16 @@ final class CameraModel: NSObject, ObservableObject, @unchecked Sendable {
                 self.session.addInput(new)
                 self.input = new
             }
+            // เซ็นเซอร์กล้องหน้าของ iPhone 17 ขึ้นไปวางคนละทิศกับรุ่นก่อน
+            // จึงคิดมุมจากค่าเริ่มต้นของกล้องตัวนั้น ห้ามใส่ 90 ตายตัว
+            let defaultAngle = self.videoOutput.connection(with: .video)?.videoRotationAngle ?? 0
+            self.portraitAngle = (defaultAngle + 90).truncatingRemainder(dividingBy: 360)
+            self.didCorrectAngle = false
             for output in [self.videoOutput, self.photoOutput] as [AVCaptureOutput] {
                 guard let connection = output.connection(with: .video) else { continue }
-                if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
+                if connection.isVideoRotationAngleSupported(self.portraitAngle) {
+                    connection.videoRotationAngle = self.portraitAngle
+                }
                 if connection.isVideoMirroringSupported {
                     connection.automaticallyAdjustsVideoMirroring = false
                     connection.isVideoMirrored = front
@@ -320,10 +330,18 @@ final class CameraModel: NSObject, ObservableObject, @unchecked Sendable {
         } else {
             v = 0.5 + (v - 0.5) * (full / ratio.portrait)
         }
-        let target = CGPoint(x: v, y: isFront ? u : 1 - u)
+        let across = isFront ? 1 - u : u
         let keepExposure = isManualExposure
         isManualFocus = false
         adjust { device in
+            // แปลงจากภาพแนวตั้งกลับเป็นพิกัดของเซ็นเซอร์
+            let target: CGPoint
+            switch self.portraitAngle {
+            case 0: target = CGPoint(x: across, y: v)
+            case 180: target = CGPoint(x: 1 - across, y: 1 - v)
+            case 270: target = CGPoint(x: 1 - v, y: across)
+            default: target = CGPoint(x: v, y: 1 - across)
+            }
             if device.isFocusPointOfInterestSupported {
                 device.focusPointOfInterest = target
                 if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
@@ -433,10 +451,24 @@ extension CameraModel: AVCaptureVideoDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        // หน้าจอล็อกแนวตั้ง ถ้าภาพสดยังออกมาแนวนอน แปลว่ามุมยังผิดอยู่
+        if CVPixelBufferGetWidth(buffer) > CVPixelBufferGetHeight(buffer) {
+            queue.async { self.correctSidewaysPreview() }
+        }
         renderer.push(buffer)
         frameCount += 1
         guard frameCount % 6 == 0, let bins = Self.histogram(of: buffer) else { return }
         DispatchQueue.main.async { self.histogram = bins }
+    }
+
+    /// แก้ให้ครั้งเดียวต่อการสลับกล้องหนึ่งครั้ง
+    private func correctSidewaysPreview() {
+        guard !didCorrectAngle, let connection = videoOutput.connection(with: .video) else { return }
+        didCorrectAngle = true
+        let angle: CGFloat = portraitAngle == 0 ? 90 : 0
+        guard connection.isVideoRotationAngleSupported(angle) else { return }
+        portraitAngle = angle
+        connection.videoRotationAngle = angle
     }
 
     private static func histogram(of buffer: CVPixelBuffer) -> [Float]? {

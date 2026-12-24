@@ -235,9 +235,9 @@ struct ContentView: View {
         HStack(spacing: 9) {
             Text(camera.isManualExposure ? "M" : "AUTO").foregroundStyle(.yellow)
             Text(shutterText(camera.shutter))
-            Text("ISO \(Int(camera.iso))")
+            Text(verbatim: "ISO \(Int(camera.iso))")
             if !camera.isManualExposure { Text(String(format: "EV %+.1f", camera.ev)) }
-            Text("\(Int(camera.kelvin / 50) * 50)K")
+            Text(verbatim: "\(Int(camera.kelvin / 50) * 50)K")
         }
         .font(.system(size: 12, weight: .semibold).monospacedDigit())
         .foregroundStyle(.white)
@@ -267,7 +267,7 @@ struct ContentView: View {
 
     private var panelTabs: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 20) {
+            HStack(spacing: 14) {
                 ForEach(Panel.allCases) { item in
                     Button(item.rawValue) { panel = item }
                         .font(.system(size: 14, weight: .semibold))
