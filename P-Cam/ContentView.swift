@@ -79,12 +79,11 @@ struct ContentView: View {
             if camera.access == .denied {
                 deniedView
             } else {
-                VStack(spacing: 10) {
+                VStack(spacing: 6) {
                     topBar
                     Spacer(minLength: 0)
                     viewfinder
                     Spacer(minLength: 0)
-                    lensBar
                     panelTabs
                     panelControls.frame(height: 88)
                     bottomBar
@@ -225,14 +224,15 @@ struct ContentView: View {
             .overlay(alignment: .topLeading) {
                 if showsHistogram { HistogramView(bins: camera.histogram).padding(8) }
             }
-            .overlay(alignment: .bottom) { readout.padding(8) }
+            .overlay(alignment: .topTrailing) { readout.padding(8) }
+            .overlay(alignment: .bottom) { lensBar.padding(10) }
         }
         .aspectRatio(ratio.portrait, contentMode: .fit)
         .clipped()
     }
 
     private var readout: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 9) {
             Text(camera.isManualExposure ? "M" : "AUTO").foregroundStyle(.yellow)
             Text(shutterText(camera.shutter))
             Text("ISO \(Int(camera.iso))")
@@ -257,7 +257,7 @@ struct ContentView: View {
                         .foregroundStyle(isSelected ? Color.yellow : Color.white)
                         .padding(.horizontal, 12)
                         .frame(height: 32)
-                        .background(.white.opacity(isSelected ? 0.22 : 0.1), in: Capsule())
+                        .background(.black.opacity(isSelected ? 0.7 : 0.5), in: Capsule())
                 }
             }
         }
